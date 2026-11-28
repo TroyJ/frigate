@@ -13,9 +13,14 @@ from frigate.app import FrigateApp
 from frigate.config import FrigateConfig
 from frigate.log import setup_logging
 from frigate.util.config import find_config_file
+from frigate.util.malloc import MallocTrimThread, limit_arenas
 
 
 def main() -> None:
+    # fork: before any thread starts, cap the main process's malloc arenas
+    # (frigate/util/malloc.py says why)
+    limit_arenas()
+
     manager = mp.Manager()
     faulthandler.enable()
 
@@ -24,6 +29,9 @@ def main() -> None:
 
     threading.current_thread().name = "frigate"
     stop_event = mp.Event()
+
+    # fork: hand memory freed inside the arenas back to the system
+    MallocTrimThread(stop_event).start()
 
     # send stop event on SIGINT
     signal.signal(signal.SIGINT, lambda sig, frame: stop_event.set())
