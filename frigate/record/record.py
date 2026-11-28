@@ -30,7 +30,9 @@ class RecordProcess(FrigateProcess):
             self.config.database.path,
             pragmas={
                 "auto_vacuum": "FULL",  # Does not defragment database
-                "cache_size": -512 * 1000,  # 512MB of cache
+                # fork: 32 MB, not upstream's 512 MB, as in frigate/app.py. The cache is per
+                # connection and never shrinks, so 512 MB is how far this process may grow.
+                "cache_size": -32 * 1000,  # 32MB of cache per connection
                 "synchronous": "NORMAL",  # Safe when using WAL https://www.sqlite.org/pragma.html#pragma_synchronous
             },
             timeout=max(
