@@ -573,6 +573,12 @@ class RecordingMaintainer(threading.Thread):
 
                 os.remove(cache_path)
 
+                # fork: the segment has left the cache, so its end_time_cache entry goes too.
+                # Upstream returns below without removing it, so every kept segment left one
+                # entry behind for the life of the process: 17,280 a day with two cameras at
+                # 10 s segments, about 4.4 MB a day (measured 4.8 on a Pi 4, 2026-11-21 to 28).
+                self.end_time_cache.pop(cache_path, None)
+
                 rand_id = "".join(
                     random.choices(string.ascii_lowercase + string.digits, k=6)
                 )

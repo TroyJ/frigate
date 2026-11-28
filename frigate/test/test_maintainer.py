@@ -61,6 +61,61 @@ class TestMaintainer(unittest.IsolatedAsyncioTestCase):
                             f"Expected a single warning for unexpected files, got {len(matching)}",
                         )
 
+    async def test_move_segment_forgets_the_segment_once_moved(self):
+        """A segment moved out of the cache must leave end_time_cache.
+
+        Upstream kept the entry for ever on the success path: one entry per
+        kept segment, an unbounded dict in the recording process."""
+        import datetime
+
+        from frigate.config import RetainModeEnum
+        from frigate.record.maintainer import SegmentInfo
+
+        config = MagicMock(spec=FrigateConfig)
+        config.cameras = {}
+        config.ffmpeg = MagicMock()
+        config.ffmpeg.ffmpeg_path = "/usr/bin/true"
+        maintainer = RecordingMaintainer(config, MagicMock())
+
+        start = datetime.datetime(2026, 11, 28, 15, 0, 0, tzinfo=datetime.timezone.utc)
+        end = start + datetime.timedelta(seconds=10)
+        cache_path = "/tmp/cache/front@20261128150000+0000.mp4"
+        maintainer.end_time_cache = {cache_path: (end, 10.0)}
+        maintainer.segment_stats = MagicMock(return_value=SegmentInfo(1, 1, 1, 0))
+
+        class _Copied:
+            returncode = 0
+
+            async def wait(self):
+                return 0
+
+        async def _fake_exec(*args, **kwargs):
+            return _Copied()
+
+        # the hour's folder exists, the destination file does not
+        exists = lambda path: not str(path).endswith(".mp4")  # noqa: E731
+
+        with (
+            patch("frigate.record.maintainer.os.path.exists", side_effect=exists),
+            patch(
+                "frigate.record.maintainer.asyncio.create_subprocess_exec",
+                side_effect=_fake_exec,
+            ),
+            patch("frigate.record.maintainer.os.path.getsize", return_value=1048576),
+            patch("frigate.record.maintainer.os.remove") as removed,
+        ):
+            row = await maintainer.move_segment(
+                "front", start, end, 10.0, cache_path, RetainModeEnum.all
+            )
+
+        self.assertIsNotNone(row, "the segment should have been kept")
+        removed.assert_called_once_with(cache_path)
+        self.assertNotIn(
+            cache_path,
+            maintainer.end_time_cache,
+            "a moved segment left its entry in end_time_cache",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
