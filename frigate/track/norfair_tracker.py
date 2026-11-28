@@ -378,6 +378,20 @@ class NorfairTracker(ObjectTracker):
 
         del self.track_id_map[track_id]
 
+        # fork: forget the departed object's position and stationary state too;
+        # without this every object tracked since the process started stays in
+        # these dicts (about 8,000 a day on a busy camera)
+        self.positions.pop(id, None)
+        self.stationary_box_history.pop(id, None)
+        classifier = self.stationary_classifier
+        for per_object in (
+            classifier.anchor_crops,
+            classifier.anchor_boxes,
+            classifier.changed_counts,
+            classifier.shift_histories,
+        ):
+            per_object.pop(id, None)
+
     # tracks the current position of the object based on the last N bounding boxes
     # returns False if the object has moved outside its previous position
     def update_position(
