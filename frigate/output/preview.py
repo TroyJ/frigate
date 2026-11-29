@@ -301,14 +301,25 @@ class PreviewRecorder:
             small_frame,
             cv2.COLOR_YUV2BGR_I420,
         )
-        cv2.imwrite(
-            get_cache_image_name(self.config.name, frame_time),
+        # Encode in memory and write the file from Python, not with cv2.imwrite: OpenCV 4.11's
+        # Python bindings keep a reference to every filename they are given (PyOS_FSPath's new
+        # reference is never released; fixed upstream in 4.13, opencv/opencv#28047), so each
+        # preview frame left its path string behind for the life of the process, about 8 MB a day.
+        ok, encoded = cv2.imencode(
+            f".{PREVIEW_FRAME_TYPE}",
             small_frame,
             [
                 int(cv2.IMWRITE_WEBP_QUALITY),
                 PREVIEW_QUALITY_WEBP[self.config.record.preview.quality],
             ],
         )
+
+        if not ok:
+            logger.debug(f"Failed to encode a preview frame for {self.config.name}")
+            return
+
+        with open(get_cache_image_name(self.config.name, frame_time), "wb") as f:
+            f.write(encoded.tobytes())
 
     def write_data(
         self,
